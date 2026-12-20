@@ -155,7 +155,7 @@
     });
   };
 
-  const link = p => location.origin + '/?k=' + p.token;
+  const link = p => new URL('./?k=' + p.token, location.href).href;
   const monthName = () => MN[today().getMonth()];
 
   async function playerSheet(id) {
