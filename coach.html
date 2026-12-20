@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S.S.S · الكابتن</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="w">
+<div class="top"><div class="logo">S<i>.</i>S<i>.</i>S</div><div class="who">Sorour Squash School</div></div>
+
+<form id="login" class="hide">
+<h1>دخول الكابتن</h1>
+<label for="em">الإيميل</label><input id="em" type="email" autocomplete="username" dir="ltr">
+<label for="pw">الباسورد</label><input id="pw" type="password" autocomplete="current-password" dir="ltr">
+<button class="b b1" id="go">دخول</button>
+<p class="due" id="lerr"></p>
+</form>
+
+<section id="app" class="hide">
+<h1>أهلاً يا كابتن</h1>
+<div class="tabs"><button id="tS" aria-pressed="true">الجدول</button><button id="tM" aria-pressed="false">الفلوس</button></div>
+<div id="pS">
+  <div class="wk"><button id="wPrev">→ الأسبوع اللي فات</button><button id="wNext">الأسبوع الجاي ←</button></div>
+  <div class="days" id="cD"></div><div class="list" id="cL"></div>
+  <p class="note">دوس على أي ميعاد علشان تغيره.</p>
+</div>
+<div id="pM" class="hide">
+  <div class="sum" id="sm"></div>
+  <div id="ml"></div>
+  <div class="btns" style="margin-top:16px"><button class="b b2" id="add">+ لاعب جديد</button></div>
+</div>
+<div class="out"><button id="logout">خروج</button></div>
+</section>
+
+<div id="info" class="msg">جاري التحميل…</div>
+</div>
+<dialog id="dl"><div id="db"></div></dialog>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="common.js"></script>
+<script>
+{
+  let P = [], G = [], B = {}, ST = {}, tab = 's', D = 0, off = 0, stats = {};
+  const today = () => { const t = new Date(); t.setHours(0, 0, 0, 0); return t; };
+  const pl = id => P.find(p => p.id === id);
+  const act = () => P.filter(p => p.active);
+
+  function weekDays() {
+    const t = today(); t.setDate(t.getDate() + off * 7); const r = [];
+    for (let i = 0; r.length < 3; i++) { const d = new Date(t); d.setDate(t.getDate() + i); if (DN[d.getDay()]) r.push(ds(d)); }
+    return r;
+  }
+
+  async function start() {
+    if (!db) { $('info').textContent = 'لسه مش متوصلة بقاعدة البيانات.'; return; }
+    const { data: { session } } = await db.auth.getSession();
+    if (!session) { $('info').classList.add('hide'); $('login').classList.remove('hide'); return; }
+    $('login').classList.add('hide');
+    await load();
+  }
+
+  $('login').onsubmit = async e => {
+    e.preventDefault(); $('lerr').textContent = '';
+    const { error } = await db.auth.signInWithPassword({ email: $('em').value.trim(), password: $('pw').value });
+    if (error) { $('lerr').textContent = 'الإيميل أو الباسورد غلط'; return; }
+    $('pw').value = ''; start();
+  };
+  $('logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
+
+  async function load() {
+    const w = weekDays(), t = today();
+    const m1 = ds(new Date(t.getFullYear(), t.getMonth(), 1)), m2 = ds(new Date(t.getFullYear(), t.getMonth() + 1, 0));
+    const [pr, gr, br, mg, pay] = await Promise.all([
+      db.from('players').select('*').order('created_at'),
+      db.rpc('grid', { d1: w[0], d2: w[2] }),
+      db.rpc('balances'),
+      db.rpc('grid', { d1: m1, d2: m2 }),
+      db.from('payments').select('amount').gte('paid_on', m1).lte('paid_on', m2)
+    ]);
+    const err = pr.error || gr.error || br.error || mg.error || pay.error;
+    if (err) { console.error(err); $('info').textContent = 'مش قادرين نوصل دلوقتي. لو الإيميل ده مش إيميل الكابتن مش هيفتح.'; $('info').classList.remove('hide'); $('app').classList.add('hide'); $('login').classList.remove('hide'); return; }
+    if (!pr.data.length && !gr.data.some(x => x.player_id)) { /* empty is fine */ }
+    P = pr.data; G = gr.data; B = Object.fromEntries(br.data.map(x => [x.player_id, x]));
+    const used = mg.data.filter(x => x.player_id && !x.blocked && (!x.cancel || x.cancel === 'same')).length;
+    stats = { paid: pay.data.reduce((s, x) => s + x.amount, 0), rent: used * 130,
+      out: br.data.reduce((s, x) => s + Math.max(x.balance, 0), 0) };
+    $('info').classList.add('hide'); $('app').classList.remove('hide');
+    draw();
+  }
+
+  function cellOf(day, slot) { return G.find(x => x.day === day && x.slot === slot) || { day, slot }; }
+
+  function draw() {
+    $('tS').setAttribute('aria-pressed', tab === 's'); $('tM').setAttribute('aria-pressed', tab === 'm');
+    $('pS').classList.toggle('hide', tab !== 's'); $('pM').classList.toggle('hide', tab !== 'm');
+    const w = weekDays(); if (D > 2) D = 0;
+    $('cD').innerHTML = w.map((d, i) => { const t = pd(d); return `<button aria-pressed="${i === D}" data-i="${i}">${DN[t.getDay()]}<small>${t.getDate()} ${MN[t.getMonth()]}</small></button>`; }).join('');
+    const day = w[D];
+    $('cL').innerHTML = TIMES.map((h, i) => {
+      const c = cellOf(day, i);
+      if (c.blocked) return `<button class="busy" style="cursor:pointer" data-i="${i}"><span class="t">${h}</span><span class="st">مقفول</span></button>`;
+      if (!c.player_id) return `<button class="free" data-i="${i}"><span class="t">${h}</span><span class="st">فاضي</span></button>`;
+      const tx = { coach: 'لغيتها أنت', early: 'اتلغت بدري', same: 'اتلغت نفس اليوم' }[c.cancel];
+      const n = pl(c.player_id)?.name || '؟';
+      return `<button class="${c.cancel ? 'off' : 'mine'}" data-i="${i}"><span class="t">${h}</span><span class="st">${esc(n)}${tx ? ' · ' + tx : ''}</span></button>`;
+    }).join('');
+    $('sm').innerHTML = `<div>اندفع الشهر ده<b>${egp(stats.paid)}</b></div><div class="a">لسه برة<b>${egp(stats.out)}</b></div><div>إيجار الملعب الشهر ده<b>${egp(stats.rent)}</b></div><div>صافي لحد دلوقتي<b>${egp(stats.paid - stats.rent)}</b></div>`;
+    $('ml').innerHTML = act().map(p => { const b = B[p.id]?.balance || 0;
+      return `<div class="pl"><button class="n" data-p="${esc(p.id)}">${esc(p.name)}<small>${b > 0 ? `<span class="due">باقي ${egp(b)}</span>` : b < 0 ? `<span class="ok">ليه ${egp(-b)}</span>` : '<span class="ok">خالص</span>'}</small></button><button class="x" data-p="${esc(p.id)}">فتح</button></div>`; }).join('') || '<p class="note">مفيش لاعيبة لسه.</p>';
+  }
+
+  $('tS').onclick = () => { tab = 's'; draw(); };
+  $('tM').onclick = () => { tab = 'm'; draw(); };
+  $('cD').onclick = e => { const b = e.target.closest('button'); if (b) { D = +b.dataset.i; draw(); } };
+  $('wPrev').onclick = () => { off--; D = 0; load(); };
+  $('wNext').onclick = () => { off++; D = 0; load(); };
+
+  const q = async r => { const { error } = await r; if (error) throw error; };
+  const ovr = (day, slot, player_id, blocked) => q(db.from('overrides').upsert({ day, slot, player_id, blocked }));
+  const wk = (day, slot, player_id) => q(db.from('weekly').upsert({ dow: pd(day).getDay(), slot, from_day: day, player_id, blocked: false }));
+  const delOvr = (day, slot) => q(db.from('overrides').delete().eq('day', day).eq('slot', slot));
+  const delCan = (day, slot) => q(db.from('cancels').delete().eq('day', day).eq('slot', slot));
+
+  $('cL').onclick = e => {
+    const b = e.target.closest('[data-i]'); if (!b) return;
+    const day = weekDays()[D], i = +b.dataset.i, c = cellOf(day, i);
+    let h = `<h3>${esc(lbl(day))} · ${TIMES[i]}</h3>`;
+    if (c.player_id && !c.blocked) {
+      h += `<p>${esc(pl(c.player_id)?.name)}</p><div class="btns">` +
+        (c.cancel ? `<button class="b b1" data-a="un">رجّع الحصة</button>` :
+          `<button class="b b2" data-a="coach">لغيتها أنا (مش بتتحسب)</button><button class="b b2" data-a="early">اتلغت قبلها بيوم (مش بتتحسب)</button><button class="b b2" data-a="same">اتلغت نفس اليوم (بتتحسب)</button>`) +
+        `<div class="row2"><button class="b b2" data-a="free1">فضّيه المرة دي</button><button class="b b2" data-a="freeW">شيله كل أسبوع</button></div>${BACK}</div>`;
+    } else {
+      h += `<label for="pk">حط لاعب</label><select id="pk">${act().map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+        <div class="btns"><div class="row2"><button class="b b1" data-a="put1">المرة دي بس</button><button class="b b1" data-a="putW">كل أسبوع</button></div>
+        <button class="b b2" data-a="${c.blocked ? 'open' : 'block'}">${c.blocked ? 'افتح الميعاد' : 'اقفل الميعاد'}</button>${BACK}</div>`;
+    }
+    sheet(h, async a => {
+      const pk = $('pk')?.value;
+      if (a === 'put1') { await ovr(day, i, pk, false); await delCan(day, i); }
+      else if (a === 'putW') { await wk(day, i, pk); await delOvr(day, i); await delCan(day, i); }
+      else if (a === 'free1') { await ovr(day, i, null, false); await delCan(day, i); }
+      else if (a === 'freeW') { await wk(day, i, null); await delOvr(day, i); await delCan(day, i); }
+      else if (a === 'block') { await ovr(day, i, null, true); await delCan(day, i); }
+      else if (a === 'open') { await ovr(day, i, null, false); }
+      else if (a === 'un') { await delCan(day, i); }
+      else await q(db.from('cancels').upsert({ day, slot: i, kind: a }));
+      await load();
+    });
+  };
+
+  const link = p => location.origin + '/?k=' + p.token;
+  const monthName = () => MN[today().getMonth()];
+
+  async function playerSheet(id) {
+    const p = pl(id), b = B[id] || {};
+    const { data: pays } = await db.from('payments').select('*').eq('player_id', id).order('id', { ascending: false }).limit(3);
+    const bal = b.balance || 0;
+    const stmt = `أهلاً يا مامة ${p.name}\nحصص شهر ${monthName()}: ${b.month_sessions || 0}\n${bal > 0 ? 'الباقي عليكم: ' + bal + ' جنيه' : bal < 0 ? 'ليكم رصيد: ' + (-bal) + ' جنيه' : 'الحساب خالص'}\nالمواعيد والحساب هنا: ${link(p)}\nS.S.S`;
+    const hi = `أهلاً يا مامة ${p.name}\nده لينك مواعيد ${p.name} وحسابه، احفظيه عندك:\n${link(p)}\nS.S.S`;
+    sheet(`<h3>${esc(p.name)}</h3><p>${bal > 0 ? 'باقي عليه ' + egp(bal) : bal < 0 ? 'ليه رصيد ' + egp(-bal) : 'حسابه خالص'} · حصص الشهر ${b.month_sessions || 0}</p>
+      <label for="am">دفع كام؟</label><input id="am" type="number" inputmode="numeric" placeholder="${p.price * 4}">
+      <div class="btns"><button class="b b1" data-a="pay">سجّل الدفعة</button>
+      <div class="row2"><a class="b bw" target="_blank" rel="noopener" href="${wa(p.phone, stmt)}">ابعت الحساب</a><a class="b bw" target="_blank" rel="noopener" href="${wa(p.phone, hi)}">ابعت اللينك</a></div>
+      ${(pays || []).map(x => `<button class="b b2" data-a="del:${x.id}">امسح دفعة ${egp(x.amount)} · ${esc(lbl(x.paid_on))}</button>`).join('')}
+      <button class="b b2" data-a="edit">تعديل البيانات</button>${BACK}</div>`,
+      async a => {
+        if (a === 'pay') { const n = Math.round(+$('am').value); if (!n) throw new Error('no amount'); await q(db.from('payments').insert({ player_id: id, amount: n })); }
+        else if (a.startsWith('del:')) await q(db.from('payments').delete().eq('id', +a.slice(4)));
+        else if (a === 'edit') { setTimeout(() => editSheet(p), 0); return; }
+        await load();
+      });
+  }
+
+  function editSheet(p) {
+    p = p || { name: '', phone: '', price: 600, monday_flat: null, opening_balance: 0, active: true };
+    sheet(`<h3>${p.id ? 'تعديل ' + esc(p.name) : 'لاعب جديد'}</h3>
+      <label for="fn">الاسم</label><input id="fn" value="${esc(p.name)}">
+      <label for="fp">رقم الواتساب</label><input id="fp" inputmode="tel" dir="ltr" value="${esc(p.phone)}" placeholder="01xxxxxxxxx">
+      <label for="fr">سعر الحصة</label><input id="fr" type="number" inputmode="numeric" value="${p.price}">
+      <label for="fm">سعر ثابت للاتنين في الشهر (لو فيه)</label><input id="fm" type="number" inputmode="numeric" value="${p.monday_flat ?? ''}">
+      <label for="fo">رصيد قديم (عليه +، ليه −)</label><input id="fo" type="number" inputmode="numeric" value="${p.opening_balance}">
+      <div class="btns"><button class="b b1" data-a="save">حفظ</button>${p.id ? `<button class="b b2" data-a="hide">${p.active ? 'وقّف اللاعب ده' : 'رجّع اللاعب'}</button>` : ''}${BACK}</div>`,
+      async a => {
+        let ph = $('fp').value.replace(/\D/g, ''); if (ph.startsWith('0')) ph = '2' + ph;
+        const row = { name: $('fn').value.trim(), phone: ph, price: +$('fr').value || 0,
+          monday_flat: $('fm').value === '' ? null : +$('fm').value, opening_balance: +$('fo').value || 0 };
+        if (a === 'hide') await q(db.from('players').update({ active: !p.active }).eq('id', p.id));
+        else { if (!row.name) throw new Error('name'); await q(p.id ? db.from('players').update(row).eq('id', p.id) : db.from('players').insert(row)); }
+        await load();
+      });
+  }
+
+  $('ml').onclick = e => { const b = e.target.closest('[data-p]'); if (b) playerSheet(b.dataset.p); };
+  $('add').onclick = () => editSheet();
+  start();
+}
+</script>
+</body>
+</html>

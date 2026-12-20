@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S.S.S · Sorour Squash School</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="w">
+<div class="top"><div class="logo">S<i>.</i>S<i>.</i>S</div><div class="who">Sorour Squash School</div></div>
+
+<section id="mom" class="hide">
+<h1 id="hi"></h1>
+<p class="sub">مواعيد الأسبوع ده</p>
+<div class="next" id="nx"></div>
+<div class="bal" id="bal"></div>
+<div class="days" id="mD"></div>
+<div class="list" id="mL"></div>
+<p class="note">الإلغاء قبل الميعاد بيوم ببلاش، وفي نفس اليوم بيتحسب.</p>
+</section>
+
+<div id="info" class="msg">جاري التحميل…</div>
+</div>
+<dialog id="dl"><div id="db"></div></dialog>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="common.js"></script>
+<script>
+{
+  const COACH = SSS.coachPhone;
+  const tok = new URLSearchParams(location.search).get('k') || '';
+  let V = null, D = 0;
+
+  function show(msg) { $('info').textContent = msg; $('info').classList.remove('hide'); $('mom').classList.add('hide'); }
+
+  async function load() {
+    if (!db) return show('الصفحة لسه بتتجهز.');
+    if (!tok) return show('اطلبي اللينك الخاص بيكي من الكابتن على الواتساب.');
+    const { data, error } = await db.rpc('mom_view', { tok });
+    if (error) return show('مش قادرين نوصل دلوقتي، جربي كمان شوية.');
+    if (!data) return show('اللينك ده مش شغال. اطلبي لينك جديد من الكابتن.');
+    V = data; draw();
+  }
+
+  function draw() {
+    $('info').classList.add('hide'); $('mom').classList.remove('hide');
+    $('hi').textContent = 'أهلاً يا مامة ' + V.name;
+    $('nx').innerHTML = '<small>الحصة الجاية</small><b>' + (V.next ? esc(lbl(V.next.day) + ' · ' + TIMES[V.next.slot]) : 'مفيش حصة محجوزة') + '</b>';
+    const b = V.balance;
+    $('bal').innerHTML = b > 0 ? `<span>الباقي عليكم</span><b class="due">${egp(b)}</b>`
+      : `<span>الحساب</span><b class="ok">${b < 0 ? 'ليكم ' + egp(-b) : 'خالص ✓'}</b>`;
+    const days = V.days || [];
+    $('mD').innerHTML = days.map((d, i) => { const t = pd(d.day); return `<button aria-pressed="${i === D}" data-i="${i}">${DN[t.getDay()]}<small>${t.getDate()} ${MN[t.getMonth()]}</small></button>`; }).join('');
+    const day = days[D];
+    $('mL').innerHTML = !day ? '' : day.slots.map(s => {
+      const h = TIMES[s.slot];
+      if (s.state === 'mine') return `<button class="mine" data-k="c" data-s="${s.slot}"><span class="t">${h}</span><span class="st">ميعاد ${esc(V.name)}</span></button>`;
+      if (s.state === 'off') return `<button class="off" disabled><span class="t">${h}</span><span class="st">اتلغت</span></button>`;
+      if (s.state === 'free') return `<button class="free" data-k="b" data-s="${s.slot}"><span class="t">${h}</span><span class="st">فاضي · احجزي</span></button>`;
+      return `<button class="busy" disabled><span class="t">${h}</span><span class="st">محجوز</span></button>`;
+    }).join('');
+  }
+
+  $('mD').onclick = e => { const b = e.target.closest('button'); if (b) { D = +b.dataset.i; draw(); } };
+  $('mL').onclick = e => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    const day = V.days[D].day, h = TIMES[+b.dataset.s], n = V.name;
+    if (b.dataset.k === 'b') {
+      sheet(`<h3>${esc(lbl(day))} · ${h}</h3><p>هتتفتح رسالة واتساب جاهزة للكابتن، وهو هيأكد لك.</p><div class="btns"><a class="b bw" target="_blank" rel="noopener" href="${wa(COACH, `السلام عليكم يا كابتن، عايزة أحجز لـ ${n} يوم ${lbl(day)} الساعة ${h}`)}">احجزي على الواتساب</a>${BACK}</div>`);
+    } else {
+      const same = day === ds(new Date());
+      sheet(`<h3>إلغاء ${esc(lbl(day))} · ${h}</h3><p>${same ? 'الإلغاء النهارده بيتحسب.' : 'الإلغاء دلوقتي ببلاش.'}</p><div class="btns"><a class="b bw" target="_blank" rel="noopener" href="${wa(COACH, `السلام عليكم يا كابتن، ${n} مش هيقدر ييجي يوم ${lbl(day)} الساعة ${h}`)}">بلغي الكابتن على الواتساب</a>${BACK}</div>`);
+    }
+  };
+  load();
+}
+</script>
+</body>
+</html>
