@@ -1,7 +1,6 @@
 -- S.S.S · Sorour Squash School
 -- Paste this whole file in Supabase → SQL Editor → Run. Safe to run again.
 
-create extension if not exists pgcrypto;
 
 -- ===== Tables =====
 create table if not exists coaches (email text primary key);
@@ -20,7 +19,7 @@ create table if not exists players (
   price int not null default 600,          -- per session
   monday_flat int,                         -- fixed monthly price for Mondays (null = normal)
   opening_balance int not null default 0,  -- owed before start_date (negative = credit)
-  token text not null unique default encode(gen_random_bytes(12), 'hex'),
+  token text not null unique default replace(gen_random_uuid()::text, '-', ''),
   active boolean not null default true,
   created_at timestamptz not null default now()
 );
@@ -86,7 +85,7 @@ create policy coach_read on coaches for select to authenticated using (is_coach(
 
 -- ===== Schedule helpers (run with the caller's rights) =====
 create or replace function cairo_today() returns date
-language sql stable as $$ select (now() at time zone 'Africa/Cairo')::date $$;
+language sql stable set search_path = public as $$ select (now() at time zone 'Africa/Cairo')::date $$;
 
 create or replace function grid(d1 date, d2 date)
 returns table (day date, slot int, player_id uuid, blocked boolean, cancel text)
@@ -174,3 +173,5 @@ end $$;
 
 revoke execute on function mom_view(text) from public;
 grant execute on function mom_view(text) to anon, authenticated;
+revoke execute on function is_coach() from public, anon;
+grant execute on function is_coach() to authenticated;
