@@ -15,7 +15,7 @@
 
 <section id="mom" class="hide">
 <h1 id="hi"></h1>
-<p class="sub">مواعيد الأسبوع ده</p>
+<p class="sub" id="sub">مواعيد الأسبوع ده</p>
 <div class="next" id="nx"></div>
 <div class="bal" id="bal"></div>
 <div class="days" id="mD"></div>
@@ -40,7 +40,11 @@
 
   async function load() {
     if (!db) return show('الصفحة لسه بتتجهز.');
-    if (!tok) return show('اطلبي اللينك الخاص بيكي من الكابتن على الواتساب.');
+    if (!tok) {
+      const { data, error } = await db.rpc('public_week');
+      if (error) return show('مش قادرين نوصل دلوقتي، جربي كمان شوية.');
+      V = { pub: true, days: data || [] }; return draw();
+    }
     const { data, error } = await db.rpc('mom_view', { tok });
     if (error) return show('مش قادرين نوصل دلوقتي، جربي كمان شوية.');
     if (!data) return show('اللينك ده مش شغال. اطلبي لينك جديد من الكابتن.');
@@ -49,11 +53,15 @@
 
   function draw() {
     $('info').classList.add('hide'); $('mom').classList.remove('hide');
-    $('hi').textContent = 'أهلاً يا مامة ' + V.name;
+    $('nx').classList.toggle('hide', !!V.pub); $('bal').classList.toggle('hide', !!V.pub);
+    if (V.pub) { $('hi').textContent = 'أهلاً بيكم في S.S.S'; $('sub').textContent = 'المواعيد الفاضية الأسبوع ده، دوسوا على الميعاد اللي يناسبكم'; }
+    else { $('hi').textContent = 'أهلاً يا مامة ' + V.name; }
+    if (!V.pub) {
     $('nx').innerHTML = '<small>الحصة الجاية</small><b>' + (V.next ? esc(lbl(V.next.day) + ' · ' + TIMES[V.next.slot]) : 'مفيش حصة محجوزة') + '</b>';
     const b = V.balance;
     $('bal').innerHTML = b > 0 ? `<span>الباقي عليكم</span><b class="due">${egp(b)}</b>`
       : `<span>الحساب</span><b class="ok">${b < 0 ? 'ليكم ' + egp(-b) : 'خالص ✓'}</b>`;
+    }
     const days = V.days || [];
     $('mD').innerHTML = days.map((d, i) => { const t = pd(d.day); return `<button aria-pressed="${i === D}" data-i="${i}">${DN[t.getDay()]}<small>${t.getDate()} ${MN[t.getMonth()]}</small></button>`; }).join('');
     const day = days[D];
@@ -61,7 +69,7 @@
       const h = TIMES[s.slot];
       if (s.state === 'mine') return `<button class="mine" data-k="c" data-s="${s.slot}"><span class="t">${h}</span><span class="st">ميعاد ${esc(V.name)}</span></button>`;
       if (s.state === 'off') return `<button class="off" disabled><span class="t">${h}</span><span class="st">اتلغت</span></button>`;
-      if (s.state === 'free') return `<button class="free" data-k="b" data-s="${s.slot}"><span class="t">${h}</span><span class="st">فاضي · احجزي</span></button>`;
+      if (s.state === 'free') return `<button class="free" data-k="b" data-s="${s.slot}"><span class="t">${h}</span><span class="st">فاضي · ${V.pub ? 'احجز' : 'احجزي'}</span></button>`;
       return `<button class="busy" disabled><span class="t">${h}</span><span class="st">محجوز</span></button>`;
     }).join('');
   }
@@ -70,6 +78,10 @@
   $('mL').onclick = e => {
     const b = e.target.closest('[data-k]'); if (!b) return;
     const day = V.days[D].day, h = TIMES[+b.dataset.s], n = V.name;
+    if (V.pub) {
+      sheet(`<h3>${esc(lbl(day))} · ${h}</h3><p>هتتفتح رسالة واتساب جاهزة للكابتن، اكتبوا فيها اسم اللاعب وسنه، والكابتن هيأكد لكم.</p><div class="btns"><a class="b bw" target="_blank" rel="noopener" href="${wa(COACH, `السلام عليكم يا كابتن، حابين نحجز تمرين إسكواش يوم ${lbl(day)} الساعة ${h}\nاسم اللاعب: \nالسن: `)}">احجز على الواتساب</a>${BACK}</div>`);
+      return;
+    }
     if (b.dataset.k === 'b') {
       sheet(`<h3>${esc(lbl(day))} · ${h}</h3><p>هتتفتح رسالة واتساب جاهزة للكابتن، وهو هيأكد لك.</p><div class="btns"><a class="b bw" target="_blank" rel="noopener" href="${wa(COACH, `السلام عليكم يا كابتن، عايزة أحجز لـ ${n} يوم ${lbl(day)} الساعة ${h}`)}">احجزي على الواتساب</a>${BACK}</div>`);
     } else {

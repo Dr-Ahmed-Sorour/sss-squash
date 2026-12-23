@@ -175,3 +175,19 @@ revoke execute on function mom_view(text) from public;
 grant execute on function mom_view(text) to anon, authenticated;
 revoke execute on function is_coach() from public, anon;
 grant execute on function is_coach() to authenticated;
+
+-- ===== Public: free/busy for the next 3 training days (no names) =====
+create or replace function public_week() returns json
+language sql stable security definer set search_path = public as $$
+  select json_agg(json_build_object('day', d.day, 'slots', d.slots) order by d.day) from (
+    select g.day, json_agg(json_build_object('slot', g.slot, 'state',
+      case when g.blocked then 'busy'
+           when g.player_id is null or g.cancel = 'early' then 'free'
+           else 'busy' end) order by g.slot) slots
+    from grid(cairo_today(), cairo_today() + 6) g
+    where g.day in (select x.day from grid(cairo_today(), cairo_today() + 6) x group by x.day order by x.day limit 3)
+    group by g.day
+  ) d
+$$;
+revoke execute on function public_week() from public;
+grant execute on function public_week() to anon, authenticated;
