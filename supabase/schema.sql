@@ -195,6 +195,81 @@ grant execute on function public_week() to anon, authenticated;
 -- ===== 2026-12-25: billing from the 25th + families =====
 -- From the 25th, balances include next month's package (payment window 25 → 3).
 -- Players sharing `family` are one account with one link (mom_view sums them).
--- Live definitions of bill_month(), balances() and mom_view() were applied as migration
--- "billing_from_25_and_families" in Supabase; they replace the versions above.
 alter table players add column if not exists family text;
+
+create or replace function bill_month() returns date
+language sql stable set search_path = public as $$
+  select case when extract(day from cairo_today()) >= 25
+    then (date_trunc('month', cairo_today()) + interval '1 month')::date
+    else date_trunc('month', cairo_today())::date end
+$$;
+
+drop function if exists balances();
+create function balances()
+returns table (player_id uuid, month_sessions int, month_due int, total_due int, paid int, balance int, bill_month date)
+language sql stable set search_path = public as $$
+  with st as (select start_date from settings where id = 1),
+  bm as (select bill_month() m),
+  g as (
+    select g.* from st, bm, grid(st.start_date, (bm.m + interval '1 month - 1 day')::date) g
+    where g.player_id is not null and not g.blocked and (g.cancel is null or g.cancel = 'same')
+  ),
+  per as (
+    select g.player_id, date_trunc('month', g.day)::date m, count(*)::int n,
+      sum(case when p.monday_flat is not null and extract(dow from g.day) = 1 then 0 else p.price end)::int amt,
+      bool_or(p.monday_flat is not null and extract(dow from g.day) = 1) hasmon,
+      max(p.monday_flat) mf
+    from g join players p on p.id = g.player_id
+    group by 1, 2
+  ),
+  pm as (select player_id, m, n, amt + case when hasmon then mf else 0 end total from per),
+  pay as (select player_id, sum(amount)::int s from payments group by 1)
+  select p.id,
+    coalesce((select n from pm, bm where pm.player_id = p.id and pm.m = bm.m), 0),
+    coalesce((select total from pm, bm where pm.player_id = p.id and pm.m = bm.m), 0),
+    (p.opening_balance + coalesce((select sum(total) from pm where pm.player_id = p.id), 0))::int,
+    coalesce(pay.s, 0),
+    (p.opening_balance + coalesce((select sum(total) from pm where pm.player_id = p.id), 0) - coalesce(pay.s, 0))::int,
+    (select m from bm)
+  from players p left join pay on pay.player_id = p.id
+$$;
+
+create or replace function mom_view(tok text) returns json
+language plpgsql stable security definer set search_path = public as $$
+declare
+  p players; ids uuid[]; t date := cairo_today(); nx record; days json; bal int; ms int; md int;
+begin
+  select * into p from players where token = tok and active;
+  if not found then return null; end if;
+  select array_agg(id) into ids from players
+   where active and (id = p.id or (p.family is not null and family = p.family));
+
+  select json_agg(json_build_object('day', d.day, 'slots', d.slots) order by d.day) into days from (
+    select g.day, json_agg(json_build_object('slot', g.slot,
+      'state', case
+        when g.player_id = any(ids) then case when g.cancel is null then 'mine' else 'off' end
+        when g.blocked then 'busy'
+        when g.player_id is null or g.cancel = 'early' then 'free'
+        else 'busy' end,
+      'kid', case when g.player_id = any(ids) then (select split_part(name, ' ', 1) from players where id = g.player_id) end
+      ) order by g.slot) slots
+    from grid(t, t + 6) g
+    where g.day in (select x.day from grid(t, t + 6) x group by x.day order by x.day limit 3)
+    group by g.day
+  ) d;
+
+  select g.day, g.slot, (select split_part(name, ' ', 1) from players where id = g.player_id) kid into nx
+  from grid(t, t + 35) g
+  where g.player_id = any(ids) and g.cancel is null and not g.blocked order by g.day, g.slot limit 1;
+
+  select coalesce(sum(balance), 0), coalesce(sum(month_sessions), 0), coalesce(sum(month_due), 0)
+    into bal, ms, md from balances() x where x.player_id = any(ids);
+
+  return json_build_object(
+    'name', coalesce(p.family, p.name), 'family', p.family is not null, 'days', days,
+    'next', case when nx.day is null then null else json_build_object('day', nx.day, 'slot', nx.slot, 'kid', nx.kid) end,
+    'month_sessions', ms, 'month_due', md, 'bill_month', bill_month(),
+    'balance', bal);
+end $$;
+revoke execute on function mom_view(text) from public;
+grant execute on function mom_view(text) to anon, authenticated;
