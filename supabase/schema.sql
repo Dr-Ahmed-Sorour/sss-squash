@@ -191,3 +191,10 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public_week() from public;
 grant execute on function public_week() to anon, authenticated;
+
+-- ===== 2026-12-25: billing from the 25th + families =====
+-- From the 25th, balances include next month's package (payment window 25 → 3).
+-- Players sharing `family` are one account with one link (mom_view sums them).
+-- Live definitions of bill_month(), balances() and mom_view() were applied as migration
+-- "billing_from_25_and_families" in Supabase; they replace the versions above.
+alter table players add column if not exists family text;

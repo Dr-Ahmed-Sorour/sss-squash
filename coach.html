@@ -50,6 +50,13 @@
   const today = () => { const t = new Date(); t.setHours(0, 0, 0, 0); return t; };
   const pl = id => P.find(p => p.id === id);
   const act = () => P.filter(p => p.active);
+  // A family (players sharing the same `family`) is one account with one link.
+  const fams = () => { const m = new Map();
+    for (const p of act()) { const k = p.family ? 'f:' + p.family : p.id;
+      if (!m.has(k)) m.set(k, { key: k, members: [], bal: 0, n: 0 });
+      const f = m.get(k); f.members.push(p); f.bal += B[p.id]?.balance || 0; f.n += B[p.id]?.month_sessions || 0; }
+    for (const f of m.values()) { f.main = f.members[0]; f.label = f.members.map(x => x.name).join(' و'); f.mom = f.main.family || f.main.name; }
+    return [...m.values()]; };
 
   function weekDays() {
     const t = today(); t.setDate(t.getDate() + off * 7); const r = [];
@@ -111,8 +118,8 @@
       return `<button class="${c.cancel ? 'off' : 'mine'}" data-i="${i}"><span class="t">${h}</span><span class="st">${esc(n)}${tx ? ' · ' + tx : ''}</span></button>`;
     }).join('');
     $('sm').innerHTML = `<div>اندفع الشهر ده<b>${egp(stats.paid)}</b></div><div class="a">لسه برة<b>${egp(stats.out)}</b></div><div>إيجار الملعب الشهر ده<b>${egp(stats.rent)}</b></div><div>صافي لحد دلوقتي<b>${egp(stats.paid - stats.rent)}</b></div>`;
-    $('ml').innerHTML = act().map(p => { const b = B[p.id]?.balance || 0;
-      return `<div class="pl"><button class="n" data-p="${esc(p.id)}">${esc(p.name)}<small>${b > 0 ? `<span class="due">باقي ${egp(b)}</span>` : b < 0 ? `<span class="ok">ليه ${egp(-b)}</span>` : '<span class="ok">خالص</span>'}</small></button><button class="x" data-p="${esc(p.id)}">فتح</button></div>`; }).join('') || '<p class="note">مفيش لاعيبة لسه.</p>';
+    $('ml').innerHTML = fams().map(f => { const b = f.bal;
+      return `<div class="pl"><button class="n" data-p="${esc(f.key)}">${esc(f.label)}<small>${b > 0 ? `<span class="due">باقي ${egp(b)}</span>` : b < 0 ? `<span class="ok">ليه ${egp(-b)}</span>` : '<span class="ok">خالص</span>'}</small></button><button class="x" data-p="${esc(f.key)}">فتح</button></div>`; }).join('') || '<p class="note">مفيش لاعيبة لسه.</p>';
   }
 
   $('tS').onclick = () => { tab = 's'; draw(); };
@@ -156,24 +163,24 @@
   };
 
   const link = p => new URL('./?k=' + p.token, location.href).href;
-  const monthName = () => MN[today().getMonth()];
+  const monthName = () => { const bm = Object.values(B)[0]?.bill_month; return bm ? MN[pd(bm).getMonth()] : MN[today().getMonth()]; };
 
-  async function playerSheet(id) {
-    const p = pl(id), b = B[id] || {};
-    const { data: pays } = await db.from('payments').select('*').eq('player_id', id).order('id', { ascending: false }).limit(3);
-    const bal = b.balance || 0;
-    const stmt = `أهلاً يا مامة ${p.name}\nحصص شهر ${monthName()}: ${b.month_sessions || 0}\n${bal > 0 ? 'الباقي عليكم: ' + bal + ' جنيه' : bal < 0 ? 'ليكم رصيد: ' + (-bal) + ' جنيه' : 'الحساب خالص'}\nالمواعيد والحساب هنا: ${link(p)}\nS.S.S`;
-    const hi = `أهلاً يا مامة ${p.name}\nده لينك مواعيد ${p.name} وحسابه، احفظيه عندك:\n${link(p)}\nS.S.S`;
-    sheet(`<h3>${esc(p.name)}</h3><p>${bal > 0 ? 'باقي عليه ' + egp(bal) : bal < 0 ? 'ليه رصيد ' + egp(-bal) : 'حسابه خالص'} · حصص الشهر ${b.month_sessions || 0}</p>
-      <label for="am">دفع كام؟</label><input id="am" type="number" inputmode="numeric" placeholder="${p.price * 4}">
+  async function playerSheet(key) {
+    const f = fams().find(x => x.key === key); if (!f) return;
+    const p = f.main, ids = f.members.map(x => x.id), bal = f.bal, mom = f.mom;
+    const { data: pays } = await db.from('payments').select('*').in('player_id', ids).order('id', { ascending: false }).limit(3);
+    const stmt = `أهلاً يا مامة ${mom}\nحساب شهر ${monthName()}: ${f.n} حصص\n${bal > 0 ? 'المطلوب: ' + bal + ' جنيه' : bal < 0 ? 'ليكم رصيد: ' + (-bal) + ' جنيه' : 'الحساب خالص'}\nالدفع من يوم 25 لحد يوم 3 في الشهر\nالمواعيد والحساب هنا: ${link(p)}\nS.S.S`;
+    const hi = `أهلاً يا مامة ${mom}\nده لينك المواعيد والحساب، احفظيه عندك:\n${link(p)}\nS.S.S`;
+    sheet(`<h3>${esc(f.label)}</h3><p>${bal > 0 ? 'مطلوب ' + egp(bal) : bal < 0 ? 'ليه رصيد ' + egp(-bal) : 'حسابه خالص'} · حصص ${monthName()} ${f.n}</p>
+      <label for="am">دفع كام؟</label><input id="am" type="number" inputmode="numeric" placeholder="${Math.max(bal, 0) || ''}">
       <div class="btns"><button class="b b1" data-a="pay">سجّل الدفعة</button>
       <div class="row2"><a class="b bw" target="_blank" rel="noopener" href="${wa(p.phone, stmt)}">ابعت الحساب</a><a class="b bw" target="_blank" rel="noopener" href="${wa(p.phone, hi)}">ابعت اللينك</a></div>
       ${(pays || []).map(x => `<button class="b b2" data-a="del:${x.id}">امسح دفعة ${egp(x.amount)} · ${esc(lbl(x.paid_on))}</button>`).join('')}
-      <button class="b b2" data-a="edit">تعديل البيانات</button>${BACK}</div>`,
+      ${f.members.map((m, i) => `<button class="b b2" data-a="edit:${i}">تعديل بيانات ${esc(m.name)}</button>`).join('')}${BACK}</div>`,
       async a => {
-        if (a === 'pay') { const n = Math.round(+$('am').value); if (!n) throw new Error('no amount'); await q(db.from('payments').insert({ player_id: id, amount: n })); }
+        if (a === 'pay') { const n = Math.round(+$('am').value); if (!n) throw new Error('no amount'); await q(db.from('payments').insert({ player_id: p.id, amount: n })); }
         else if (a.startsWith('del:')) await q(db.from('payments').delete().eq('id', +a.slice(4)));
-        else if (a === 'edit') { setTimeout(() => editSheet(p), 0); return; }
+        else if (a.startsWith('edit:')) { const m = f.members[+a.slice(5)]; setTimeout(() => editSheet(m), 0); return; }
         await load();
       });
   }

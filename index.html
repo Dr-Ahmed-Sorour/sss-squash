@@ -57,17 +57,18 @@
     if (V.pub) { $('hi').textContent = 'أهلاً بيكم في S.S.S'; $('sub').textContent = 'المواعيد الفاضية الأسبوع ده، دوسوا على الميعاد اللي يناسبكم'; }
     else { $('hi').textContent = 'أهلاً يا مامة ' + V.name; }
     if (!V.pub) {
-    $('nx').innerHTML = '<small>الحصة الجاية</small><b>' + (V.next ? esc(lbl(V.next.day) + ' · ' + TIMES[V.next.slot]) : 'مفيش حصة محجوزة') + '</b>';
+    $('nx').innerHTML = '<small>الحصة الجاية</small><b>' + (V.next ? esc(lbl(V.next.day) + ' · ' + TIMES[V.next.slot] + (V.family ? ' · ' + V.next.kid : '')) : 'مفيش حصة محجوزة') + '</b>';
     const b = V.balance;
-    $('bal').innerHTML = b > 0 ? `<span>الباقي عليكم</span><b class="due">${egp(b)}</b>`
-      : `<span>الحساب</span><b class="ok">${b < 0 ? 'ليكم ' + egp(-b) : 'خالص ✓'}</b>`;
+    const mn = V.bill_month ? MN[pd(V.bill_month).getMonth()] : '';
+    $('bal').innerHTML = b > 0 ? `<span>حساب ${mn}<small class="muted" style="display:block;font-size:14px">${V.month_sessions} حصص · الدفع من 25 لـ 3</small></span><b class="due">${egp(b)}</b>`
+      : `<span>حساب ${mn}</span><b class="ok">${b < 0 ? 'ليكم ' + egp(-b) : 'خالص ✓'}</b>`;
     }
     const days = V.days || [];
     $('mD').innerHTML = days.map((d, i) => { const t = pd(d.day); return `<button aria-pressed="${i === D}" data-i="${i}">${DN[t.getDay()]}<small>${t.getDate()} ${MN[t.getMonth()]}</small></button>`; }).join('');
     const day = days[D];
     $('mL').innerHTML = !day ? '' : day.slots.map(s => {
       const h = TIMES[s.slot];
-      if (s.state === 'mine') return `<button class="mine" data-k="c" data-s="${s.slot}"><span class="t">${h}</span><span class="st">ميعاد ${esc(V.name)}</span></button>`;
+      if (s.state === 'mine') return `<button class="mine" data-k="c" data-s="${s.slot}"><span class="t">${h}</span><span class="st">ميعاد ${esc(s.kid || V.name)}</span></button>`;
       if (s.state === 'off') return `<button class="off" disabled><span class="t">${h}</span><span class="st">اتلغت</span></button>`;
       if (s.state === 'free') return `<button class="free" data-k="b" data-s="${s.slot}"><span class="t">${h}</span><span class="st">فاضي · ${V.pub ? 'احجز' : 'احجزي'}</span></button>`;
       return `<button class="busy" disabled><span class="t">${h}</span><span class="st">محجوز</span></button>`;
