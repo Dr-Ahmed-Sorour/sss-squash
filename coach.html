@@ -172,13 +172,13 @@
     const stmt = `أهلاً يا مامة ${mom}\nحساب شهر ${monthName()}: ${f.n} حصص\n${bal > 0 ? 'المطلوب: ' + bal + ' جنيه' : bal < 0 ? 'ليكم رصيد: ' + (-bal) + ' جنيه' : 'الحساب خالص'}\nالدفع من يوم 25 لحد يوم 3 في الشهر\nالمواعيد والحساب هنا: ${link(p)}\nS.S.S`;
     const hi = `أهلاً يا مامة ${mom}\nده لينك المواعيد والحساب، احفظيه عندك:\n${link(p)}\nS.S.S`;
     sheet(`<h3>${esc(f.label)}</h3><p>${bal > 0 ? 'مطلوب ' + egp(bal) : bal < 0 ? 'ليه رصيد ' + egp(-bal) : 'حسابه خالص'} · حصص ${monthName()} ${f.n}</p>
-      <label for="am">دفع كام؟</label><input id="am" type="number" inputmode="numeric" placeholder="${Math.max(bal, 0) || ''}">
+      <label for="am">دفع كام؟</label><input id="am" type="number" inputmode="numeric" value="${Math.max(bal, 0) || ''}">
       <div class="btns"><button class="b b1" data-a="pay">سجّل الدفعة</button>
       <div class="row2"><a class="b bw" target="_blank" rel="noopener" href="${wa(p.phone, stmt)}">ابعت الحساب</a><a class="b bw" target="_blank" rel="noopener" href="${wa(p.phone, hi)}">ابعت اللينك</a></div>
       ${(pays || []).map(x => `<button class="b b2" data-a="del:${x.id}">امسح دفعة ${egp(x.amount)} · ${esc(lbl(x.paid_on))}</button>`).join('')}
       ${f.members.map((m, i) => `<button class="b b2" data-a="edit:${i}">تعديل بيانات ${esc(m.name)}</button>`).join('')}${BACK}</div>`,
       async a => {
-        if (a === 'pay') { const n = Math.round(+$('am').value); if (!n) throw new Error('no amount'); await q(db.from('payments').insert({ player_id: p.id, amount: n })); }
+        if (a === 'pay') { const n = Math.round(+$('am').value); if (!n) throw new Error('اكتب المبلغ الأول'); await q(db.from('payments').insert({ player_id: p.id, amount: n })); }
         else if (a.startsWith('del:')) await q(db.from('payments').delete().eq('id', +a.slice(4)));
         else if (a.startsWith('edit:')) { const m = f.members[+a.slice(5)]; setTimeout(() => editSheet(m), 0); return; }
         await load();

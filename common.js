@@ -24,7 +24,8 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 function alertBox(err) {
   console.error(err);
-  const p = document.createElement('p'); p.className = 'due'; p.textContent = 'حصلت مشكلة، جرب تاني';
-  $('db').appendChild(p);
+  let p = $('db').querySelector('.err');
+  if (!p) { p = document.createElement('p'); p.className = 'due err'; $('db').appendChild(p); }
+  p.textContent = /[\u0600-\u06FF]/.test(err?.message || '') ? err.message : 'حصلت مشكلة، جرب تاني';
 }
 const BACK = '<button class="b b2" data-x>رجوع</button>';
