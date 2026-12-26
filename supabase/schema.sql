@@ -273,3 +273,67 @@ begin
 end $$;
 revoke execute on function mom_view(text) from public;
 grant execute on function mom_view(text) to anon, authenticated;
+
+-- ===== 2026-12-26: mother's account tab (lamps per session + carried sessions + history) =====
+-- carry: sessions carried INTO a month. A row here wins; otherwise a month after the start
+-- month carries the red sessions (early / coach cancels, coach days off) of the month before.
+create table if not exists carry (
+  player_id uuid not null references players on delete cascade,
+  month date not null,
+  n int not null,
+  primary key (player_id, month)
+);
+alter table carry enable row level security;
+drop policy if exists coach_all on carry;
+create policy coach_all on carry for all to authenticated using (is_coach()) with check (is_coach());
+
+create or replace function mom_account(tok text) returns json
+language plpgsql stable security definer set search_path = public as $$
+declare
+  p players; ids uuid[]; st date; m0 date; bm date;
+  nowc timestamp := now() at time zone 'Africa/Cairo';
+  res json;
+begin
+  select * into p from players where token = tok and active;
+  if not found then return null; end if;
+  select array_agg(id) into ids from players
+   where active and (id = p.id or (p.family is not null and family = p.family));
+  select start_date into st from settings where id = 1;
+  m0 := date_trunc('month', st)::date;
+  bm := bill_month();
+
+  with g as (
+    select g.day, g.slot, g.cancel, g.blocked,
+      coalesce(g.player_id, w.player_id) pid
+    from grid(st, (bm + interval '1 month - 1 day')::date) g
+    left join lateral (
+      select w.player_id from weekly w
+      where w.dow = extract(dow from g.day) and w.slot = g.slot and w.from_day <= g.day
+      order by w.from_day desc limit 1
+    ) w on true
+    where (g.player_id = any(ids))
+       or (g.blocked and g.player_id is null and w.player_id = any(ids))
+  ),
+  it as (
+    select date_trunc('month', day)::date m, day, slot,
+      (select split_part(name, ' ', 1) from players where id = pid) kid,
+      case when blocked or cancel in ('early', 'coach') then 'r'
+           when day + time '15:45' + (slot + 1) * interval '45 minutes' < nowc then 'g'
+           else 'y' end lamp
+    from g
+  ),
+  ms as (select gs::date m from generate_series(m0, bm, interval '1 month') gs),
+  ex as (select month m, sum(n)::int n from carry where player_id = any(ids) group by 1)
+  select json_agg(json_build_object(
+      'm', ms.m,
+      'carry', coalesce((select n from ex where ex.m = ms.m),
+                 case when ms.m > m0 then (select count(*) from it where it.m = (ms.m - interval '1 month')::date and lamp = 'r')::int end),
+      'items', coalesce((select json_agg(json_build_object('day', day, 'slot', slot, 'kid', kid, 'lamp', lamp) order by day, slot)
+                         from it where it.m = ms.m), '[]'::json)
+    ) order by ms.m desc)
+  into res from ms;
+
+  return json_build_object('family', p.family is not null, 'months', coalesce(res, '[]'::json));
+end $$;
+revoke execute on function mom_account(text) from public;
+grant execute on function mom_account(text) to anon, authenticated;

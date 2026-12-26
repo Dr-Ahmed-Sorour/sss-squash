@@ -59,3 +59,19 @@ select,input{width:100%;min-height:50px;border-radius:14px;border:1px solid var(
 .out{font-size:15px;color:var(--soft);margin-top:30px}
 .out button{min-height:40px;font-size:15px;color:var(--soft);text-decoration:underline}
 .muted{color:var(--soft)}
+.lamp{display:inline-block;flex:none;width:16px;height:16px;border-radius:50%}
+.lamp.y{background:#f5b800;box-shadow:0 0 8px #f5b800}
+.lamp.g{background:#1fa855;box-shadow:0 0 8px #1fa855}
+.lamp.r{background:#e5383b;box-shadow:0 0 8px #e5383b}
+.cr{display:flex;justify-content:space-between;align-items:center;border:2px solid var(--box);border-radius:16px;padding:12px 16px;margin-bottom:10px}
+.cr b{font-size:20px}
+.lm p{display:flex;align-items:center;gap:12px;margin:0;padding:12px 4px;border-bottom:1px solid var(--line)}
+.lm span{flex:1;font-weight:700}
+.lm b{direction:ltr;font-weight:800}
+.lm small{color:var(--soft);font-size:14px}
+.cnt{font-size:15px;margin:8px 0 0}
+.key{background:var(--box);border-radius:16px;padding:12px 16px;margin:20px 0 28px;font-size:15px;color:var(--soft)}
+.key p{display:flex;align-items:center;gap:10px;margin:6px 0}
+.hm{border-bottom:1px solid var(--line)}
+.hm summary{cursor:pointer;font-weight:800;font-size:18px;padding:14px 4px;min-height:48px}
+.hm[open] summary{color:var(--acc)}

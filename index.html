@@ -15,12 +15,24 @@
 
 <section id="mom" class="hide">
 <h1 id="hi"></h1>
+<div class="tabs hide" id="tb"><button data-t="s" aria-pressed="true">المواعيد</button><button data-t="a" aria-pressed="false">الحساب</button></div>
+<div id="tS">
 <p class="sub" id="sub">مواعيد الأسبوع ده</p>
 <div class="next" id="nx"></div>
-<div class="bal" id="bal"></div>
 <div class="days" id="mD"></div>
 <div class="list" id="mL"></div>
 <p class="note">الإلغاء قبل الميعاد بيوم ببلاش، وفي نفس اليوم بيتحسب.</p>
+</div>
+<div id="tA" class="hide">
+<div class="bal" id="bal"></div>
+<div id="acc"></div>
+<div class="key">
+<p><i class="lamp y"></i> لسه جاي</p>
+<p><i class="lamp g"></i> اتحسب: حضر، أو غاب من غير اعتذار، أو اعتذر في نفس اليوم</p>
+<p><i class="lamp r"></i> اعتذار قبلها بيوم أو إلغاء من الكابتن: يترحل للشهر الجاي</p>
+</div>
+<div id="hist"></div>
+</div>
 </section>
 
 <div id="info" class="msg">جاري التحميل…</div>
@@ -34,7 +46,7 @@
 {
   const COACH = SSS.coachPhone;
   const tok = new URLSearchParams(location.search).get('k') || '';
-  let V = null, D = 0;
+  let V = null, D = 0, A = null;
 
   function show(msg) { $('info').textContent = msg; $('info').classList.remove('hide'); $('mom').classList.add('hide'); }
 
@@ -48,12 +60,34 @@
     const { data, error } = await db.rpc('mom_view', { tok });
     if (error) return show('مش قادرين نوصل دلوقتي، جربي كمان شوية.');
     if (!data) return show('اللينك ده مش شغال. اطلبي لينك جديد من الكابتن.');
-    V = data; draw();
+    V = data;
+    const r = await db.rpc('mom_account', { tok });
+    A = r.error ? null : r.data;
+    draw();
+  }
+
+  const mName = m => { const t = pd(m); return MN[t.getMonth()] + ' ' + t.getFullYear(); };
+  const prevName = m => { const t = pd(m); return MN[(t.getMonth() + 11) % 12]; };
+  function monthBody(mo) {
+    const n = k => mo.items.filter(i => i.lamp === k).length;
+    let h = '';
+    if (mo.carry != null) h += `<div class="cr"><span>مرحل من ${prevName(mo.m)}</span><b>${mo.carry} ${mo.carry === 1 ? 'تايم' : 'تايمات'}</b></div>`;
+    h += mo.items.length ? '<div class="lm">' + mo.items.map(i => `<p><i class="lamp ${i.lamp}"></i><span>${esc(lbl(i.day))}</span><b>${TIMES[i.slot]}</b>${A.family ? `<small>${esc(i.kid)}</small>` : ''}</p>`).join('') + '</div>'
+      : '<p class="muted">مفيش تايمات في الشهر ده</p>';
+    if (mo.items.length) h += `<p class="muted cnt">اتحسب ${n('g')} · مرحل ${n('r')}${n('y') ? ' · لسه ' + n('y') : ''}</p>`;
+    return h;
+  }
+  function drawAcc() {
+    const ms = A?.months || [];
+    if (!ms.length) { $('acc').innerHTML = ''; $('hist').innerHTML = ''; return; }
+    $('acc').innerHTML = `<h2>تايمات ${mName(ms[0].m)}</h2>` + monthBody(ms[0]);
+    $('hist').innerHTML = ms.length > 1 ? '<h2>الشهور اللي فاتت</h2>' + ms.slice(1).map(mo => `<details class="hm"><summary>${mName(mo.m)}</summary>${monthBody(mo)}</details>`).join('') : '';
   }
 
   function draw() {
     $('info').classList.add('hide'); $('mom').classList.remove('hide');
-    $('nx').classList.toggle('hide', !!V.pub); $('bal').classList.toggle('hide', !!V.pub);
+    $('nx').classList.toggle('hide', !!V.pub); $('tb').classList.toggle('hide', !!V.pub);
+    if (!V.pub) drawAcc();
     if (V.pub) { $('hi').textContent = 'أهلاً بيكم في S.S.S'; $('sub').textContent = 'المواعيد الفاضية الأسبوع ده، دوسوا على الميعاد اللي يناسبكم'; }
     else { $('hi').textContent = 'أهلاً يا مامة ' + V.name; }
     if (!V.pub) {
@@ -75,6 +109,11 @@
     }).join('');
   }
 
+  $('tb').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    for (const x of $('tb').children) x.setAttribute('aria-pressed', x === b);
+    $('tS').classList.toggle('hide', b.dataset.t !== 's'); $('tA').classList.toggle('hide', b.dataset.t !== 'a');
+  };
   $('mD').onclick = e => { const b = e.target.closest('button'); if (b) { D = +b.dataset.i; draw(); } };
   $('mL').onclick = e => {
     const b = e.target.closest('[data-k]'); if (!b) return;
