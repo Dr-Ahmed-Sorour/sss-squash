@@ -275,8 +275,8 @@ revoke execute on function mom_view(text) from public;
 grant execute on function mom_view(text) to anon, authenticated;
 
 -- ===== 2026-12-26: mother's account tab (lamps per session + carried sessions + history) =====
--- carry: sessions carried INTO a month. A row here wins; otherwise a month after the start
--- month carries the red sessions (early / coach cancels, coach days off) of the month before.
+-- carry: sessions carried INTO a month. Only what the coach reports is entered (no automatic
+-- carry). No row = the carry line is hidden.
 create table if not exists carry (
   player_id uuid not null references players on delete cascade,
   month date not null,
@@ -326,8 +326,7 @@ begin
   ex as (select month m, sum(n)::int n from carry where player_id = any(ids) group by 1)
   select json_agg(json_build_object(
       'm', ms.m,
-      'carry', coalesce((select n from ex where ex.m = ms.m),
-                 case when ms.m > m0 then (select count(*) from it where it.m = (ms.m - interval '1 month')::date and lamp = 'r')::int end),
+      'carry', (select n from ex where ex.m = ms.m),
       'items', coalesce((select json_agg(json_build_object('day', day, 'slot', slot, 'kid', kid, 'lamp', lamp) order by day, slot)
                          from it where it.m = ms.m), '[]'::json)
     ) order by ms.m desc)
